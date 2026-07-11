@@ -1,0 +1,25 @@
+{
+  "name": "@agent-space/cli",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "agent-space": "./bin/agent-space.js"
+  },
+  "scripts": {
+    "agent-space": "node --experimental-strip-types src/index.ts",
+    "test": "node --experimental-strip-types --test --test-concurrency=1 \"src/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agent-space/db": "file:../../packages/db",
+    "@agent-space/domain": "file:../../packages/domain",
+    "@agent-space/services": "file:../../packages/services",
+    "agent-space-daemon": "file:../../packages/daemon"
+  },
+  "devDependencies": {
+    "@types/node": "^24.6.0",
+    "typescript": "^5.9.3"
+  }
+}

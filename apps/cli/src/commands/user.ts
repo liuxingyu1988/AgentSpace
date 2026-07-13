@@ -89,7 +89,7 @@ function runUserCreateCommand(args: string[], format: OutputFormat): number {
     const workspace = readWorkspaceSync(workspaceRef);
     if (!workspace) {
       console.error(
-        `Workspace '${workspaceRef}' not found. Create it first with 'agent-space workspace init'.`,
+        `Workspace '${workspaceRef}' not found. Run 'agent-space workspace init --name <org> --owner <name> --owner-email <email> --owner-role <role>' to create one, or pass a workspace id/slug from 'agent-space workspace status'.`,
       );
       return 1;
     }

@@ -1,5 +1,5 @@
 import {
-  initializeOrganizationSync,
+  bootstrapOwnedWorkspaceForUserSync,
   listWorkspaceContextChannelsSync,
   listWorkspaceContextDocumentsSync,
   listWorkspaceContextEntitiesSync,
@@ -8,7 +8,7 @@ import {
   resetWorkspaceStateSync,
   searchWorkspaceContextMessagesSync,
 } from "@agent-space/services";
-import { readQueuedTaskSync } from "@agent-space/db";
+import { readQueuedTaskSync, readUserByEmailSync } from "@agent-space/db";
 import { getStringFlag, parseArgs } from "../lib/args.ts";
 import { writeData, type OutputFormat } from "../lib/format.ts";
 
@@ -33,33 +33,64 @@ export function runWorkspaceCommand(
     const { flags } = parseArgs(args);
     const organizationName = getStringFlag(flags, "name");
     const ownerName = getStringFlag(flags, "owner");
+    const ownerEmail = getStringFlag(flags, "owner-email");
     const ownerRole = getStringFlag(flags, "owner-role");
     const shouldReset = flags.reset === true;
 
-    if (!shouldReset && !organizationName && !ownerName && !ownerRole) {
+    if (!shouldReset && (!organizationName || !ownerName || !ownerEmail || !ownerRole)) {
       console.error(
-        "Usage: agent-space workspace init --reset [--json]\n       agent-space workspace init --name <organization> --owner <name> --owner-role <role> [--json]",
+        "Usage: agent-space workspace init --reset [--json]\n" +
+        "       agent-space workspace init --name <organization> --owner <name> --owner-email <email> --owner-role <role> [--json]\n" +
+        "Note: --reset only clears JSON state for the default workspace; it does NOT touch PostgreSQL.\n" +
+        "      To create a new PG-backed workspace, run the second form (with --owner-email).",
       );
       console.error("Refusing to reset the workspace without an explicit --reset flag.");
       return 1;
     }
 
-    const state =
-      organizationName || ownerName || ownerRole
-        ? initializeOrganizationSync({
-            organizationName: organizationName ?? "AgentSpace",
-            ownerName: ownerName ?? "Mina",
-            ownerRole: ownerRole ?? "CEO",
-          })
-        : resetWorkspaceStateSync();
+    if (shouldReset) {
+      // --reset 只清 default 工作区的 JSON 状态，不动 PG 数据（避免误删生产数据）。
+      // 详见 plan 文件 §3 "CLI `workspace init` 改造 --reset 行为决策"。
+      const state = resetWorkspaceStateSync();
+      writeData(format, {
+        ok: true,
+        reset: true,
+        organization: state.organizationName,
+        owner: state.humanMembers[0]?.name ?? null,
+        ownerRole: state.humanMembers[0]?.role ?? null,
+      });
+      return 0;
+    }
+
+    // 邮箱已存在预检：防止静默覆盖已有账号（设计决策）。
+    if (readUserByEmailSync(ownerEmail!)) {
+      console.error(`A user with email '${ownerEmail}' already exists.`);
+      console.error(
+        "Refusing to bind an existing user to a new workspace via 'workspace init'. " +
+          "Use 'agent-space user create --email <existing> --workspace <existing>' to add the user to an existing workspace, " +
+          "or pick a different --owner-email.",
+      );
+      return 1;
+    }
+
+    const result = bootstrapOwnedWorkspaceForUserSync({
+      ownerEmail: ownerEmail!,
+      ownerDisplayName: ownerName!,
+      ownerRole: ownerRole!,
+      organizationName: organizationName!,
+    });
 
     writeData(format, {
       ok: true,
-      organization: state.organizationName,
-      owner: state.humanMembers[0]?.name ?? null,
-      ownerRole: state.humanMembers[0]?.role ?? null,
-      activeEmployees: state.activeEmployees.length,
-      channels: state.channels.length,
+      workspace: result.workspace,
+      owner: {
+        id: result.owner.id,
+        email: ownerEmail,
+        displayName: result.owner.displayName,
+        role: result.membership.role,
+      },
+      setupLink: result.setupLink,
+      expiresAt: result.expiresAt,
     });
     return 0;
   }
@@ -70,7 +101,7 @@ export function runWorkspaceCommand(
     "   or: agent-space workspace init --reset [--json]",
   );
   console.error(
-    "   or: agent-space workspace init --name <organization> --owner <name> --owner-role <role> [--json]",
+    "   or: agent-space workspace init --name <organization> --owner <name> --owner-email <email> --owner-role <role> [--json]",
   );
   return 1;
 }

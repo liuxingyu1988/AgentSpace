@@ -42,6 +42,11 @@ export {
   readWorkspaceSnapshotSync,
   readWorkspaceSummarySync,
 } from "./workspace/workspace.ts";
+export {
+  bootstrapOwnedWorkspaceForUserSync,
+  type BootstrapOwnedWorkspaceInput,
+  type BootstrapOwnedWorkspaceResult,
+} from "./workspace/workspace-bootstrap.ts";
 
 // Employees
 export {

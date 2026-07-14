@@ -11,6 +11,7 @@ import {
   listDocumentPermissionRequestsSync,
   listEmployeeSkillIdsByAgentIdMapSync,
   listWorkspaceSkillsSync,
+  listAgentTemplatesForWorkspaceSync,
   readWorkspaceStateSnapshotSync,
   resolveChannelHumanMemberNames,
   resolveAttachmentMediaType,
@@ -78,6 +79,7 @@ import type {
   ChannelDocumentPresence,
   ChannelDocumentRun,
   ChannelDocumentRunStep,
+  SystemAgentTemplatePreset,
 } from "@agent-space/domain";
 import { formatDaemonProviderLabel } from "@agent-space/domain";
 import type { RuntimeProviderHealth } from "@agent-space/domain";
@@ -933,6 +935,7 @@ export interface AgentsPageData {
   daemonSnapshots: DaemonSnapshotView[];
   daemonTokens: DaemonTokenView[];
   workspaceSkills: WorkspaceSkill[];
+  agentTemplates: SystemAgentTemplatePreset[];
   channels: Array<{
     name: string;
     memberLabel: string;
@@ -2629,6 +2632,7 @@ export function getAgentsPageData(input: string | AgentsPageDataOptions = DEFAUL
   const canConnectRuntimes = canManageRuntimes || currentMembershipRole === "member";
   const state = readWorkspaceStateCached(workspaceId);
   const workspaceSkills = listWorkspaceSkillsCached(workspaceId);
+  const agentTemplates = listAgentTemplatesForWorkspaceSync(workspaceId);
   const workspaceSkillSummaries = shouldUseLoadtestDashboardPayloadLimits()
     ? workspaceSkills.map(summarizeWorkspaceSkillForAgentPage)
     : workspaceSkills;
@@ -2809,6 +2813,7 @@ export function getAgentsPageData(input: string | AgentsPageDataOptions = DEFAUL
     daemonSnapshots: canManageRuntimes ? listDaemonSnapshotViews(workspaceId) : [],
     daemonTokens: canManageRuntimes ? listDaemonTokenViews(workspaceId, memberByUserId) : [],
     workspaceSkills: workspaceSkillSummaries,
+    agentTemplates,
     channels: state.channels.map((channel) => ({
       name: channel.name,
       memberLabel: `${resolveChannelHumanMemberNames(state, channel).length} 人类 / ${channel.employeeNames.length} agent`,

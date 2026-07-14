@@ -12,6 +12,7 @@ import { runMaterialCommand } from "./commands/material.ts";
 import { runMessageCommand } from "./commands/message.ts";
 import { runOutputCommand } from "./commands/output.ts";
 import { runSkillCommand } from "./commands/skill.ts";
+import { runTemplateCommand } from "./commands/template.ts";
 import { runTaskCommand } from "./commands/task.ts";
 import { runCostCommand } from "./commands/cost.ts";
 import { runUserCommand } from "./commands/user.ts";
@@ -95,6 +96,10 @@ export async function main(): Promise<number> {
 
   if (command === "skill") {
     return runSkillCommand(actualSubcommand, actualArgs, format);
+  }
+
+  if (command === "template") {
+    return runTemplateCommand(actualSubcommand, actualArgs, format);
   }
 
   if (command === "output") {

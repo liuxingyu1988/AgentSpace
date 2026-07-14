@@ -801,6 +801,30 @@ export interface StoredSkillImportEventRecord {
   importedAt: string;
 }
 
+// 从 agency-agents-zh 导入的数字员工模板存储记录（agent_template 表）。
+// 与 domain 层 SystemAgentTemplatePreset 对应：traits 解析为 string[]，
+// skillRecommendations 保留 JSON 字符串由 services 层反序列化。
+export interface StoredAgentTemplateRecord {
+  workspaceId: string;
+  id: string;
+  version: number;
+  category: string;
+  displayName: string;
+  shortDescription: string;
+  defaultAgentName: string;
+  defaultRemarkName: string;
+  defaultTitle: string;
+  summary: string;
+  fit: string;
+  traits: string[];
+  instructions: string;
+  skillRecommendationsJson: string;
+  source: string;
+  sourceSlug?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type ChannelParticipantStatus = "active" | "removed";
 
 export interface StoredChannelParticipantRecord {

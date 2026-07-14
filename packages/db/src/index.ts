@@ -6,6 +6,7 @@ export type {
   StoredKnowledgeAssignmentPolicyRecord,
   StoredAgentKnowledgePageRecord,
   StoredSkillImportEventRecord,
+  StoredAgentTemplateRecord,
   ChannelAccessRequestStatus,
   ChannelInvitationStatus,
   ChannelParticipantStatus,
@@ -466,6 +467,15 @@ export {
   setStoredEmployeeSkillAssignmentsSync,
   resetStoredWorkspaceSkillsSync,
 } from "./skills.ts";
+
+// Agent templates
+export {
+  listStoredAgentTemplatesSync,
+  readStoredAgentTemplateSync,
+  upsertStoredAgentTemplateSync,
+  deleteStoredAgentTemplateSync,
+  type UpsertStoredAgentTemplateInput,
+} from "./agent-templates.ts";
 
 // Knowledge assignments
 export {

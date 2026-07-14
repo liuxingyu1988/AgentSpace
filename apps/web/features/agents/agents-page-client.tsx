@@ -481,6 +481,7 @@ export function AgentsPageClient({
           pending={isPending}
           requiresRuntime={!data.canManageAllAgents}
           workspaceSkills={data.workspaceSkills}
+          agentTemplates={data.agentTemplates}
           onClose={() => setShowCreateAgent(false)}
           onSubmit={(input) =>
             runAction(

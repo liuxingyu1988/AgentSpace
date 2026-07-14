@@ -371,6 +371,12 @@ const NORMALIZED_ROW_KEY_ALIASES = new Map([
   ["handoffsnapshotid", "handoffSnapshotId"],
   ["resourceid", "resourceId"],
   ["resourcetype", "resourceType"],
+  ["shortdescription", "shortDescription"],
+  ["defaultagentname", "defaultAgentName"],
+  ["defaultremarkname", "defaultRemarkName"],
+  ["defaulttitle", "defaultTitle"],
+  ["skillrecommendationsjson", "skillRecommendationsJson"],
+  ["sourceslug", "sourceSlug"],
 ]);
 
 function normalizeRows(rows) {

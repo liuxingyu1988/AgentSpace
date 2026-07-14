@@ -1,5 +1,4 @@
 import {
-  SYSTEM_AGENT_TEMPLATE_PRESETS,
   resolveAgentTemplateSkillMatches,
   type AgentTemplateId,
   type SystemAgentTemplatePreset,
@@ -15,6 +14,8 @@ interface CreateAgentModalProps {
   readonly containerOptions: AgentsPageData["containerOptions"];
   readonly defaultContainerId: string;
   readonly workspaceSkills: AgentsPageData["workspaceSkills"];
+  // 合并后的模板列表（系统预置 + 当前工作区已导入），由页面层数据透传。
+  readonly agentTemplates: readonly SystemAgentTemplatePreset[];
   readonly pending: boolean;
   readonly canCreate?: boolean;
   readonly requiresRuntime?: boolean;
@@ -31,12 +32,14 @@ interface CreateAgentModalProps {
 }
 
 type CreateMode = "template" | "blank";
-type AgentTemplateCategoryFilter = "all" | SystemAgentTemplatePreset["category"];
+// category 放开为 string 后，分类筛选可为 "all" 或任意 category 值。
+type AgentTemplateCategoryFilter = "all" | string;
 
 export function CreateAgentModal({
   containerOptions,
   defaultContainerId,
   workspaceSkills,
+  agentTemplates,
   pending,
   canCreate = true,
   requiresRuntime = false,
@@ -48,16 +51,29 @@ export function CreateAgentModal({
   const { surfaceRef, handleBackdropMouseDown, labelId } = useDialogSurface<HTMLFormElement>(onClose);
   const [containerId, setContainerId] = useState(() => resolveDefaultRuntimeId(defaultContainerId, containerOptions, requiresRuntime));
   const [createMode, setCreateMode] = useState<CreateMode>("template");
-  const [selectedTemplateId, setSelectedTemplateId] = useState<AgentTemplateId>("finance-analyst");
+  const [selectedTemplateId, setSelectedTemplateId] = useState<AgentTemplateId>(agentTemplates[0]?.id ?? "finance-analyst");
   const [templateQuery, setTemplateQuery] = useState("");
   const [templateCategory, setTemplateCategory] = useState<AgentTemplateCategoryFilter>("all");
   const selectedTemplate = useMemo(
-    () => SYSTEM_AGENT_TEMPLATE_PRESETS.find((template) => template.id === selectedTemplateId) ?? SYSTEM_AGENT_TEMPLATE_PRESETS[0]!,
-    [selectedTemplateId],
+    () => agentTemplates.find((template) => template.id === selectedTemplateId) ?? agentTemplates[0]!,
+    [agentTemplates, selectedTemplateId],
   );
+  // 从模板列表动态提取唯一 category，供分类标签栏渲染（不再硬编码 finance/product/design）。
+  const templateCategories = useMemo(() => {
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const template of agentTemplates) {
+      const category = template.category;
+      if (category && !seen.has(category)) {
+        seen.add(category);
+        result.push(category);
+      }
+    }
+    return result;
+  }, [agentTemplates]);
   const filteredTemplates = useMemo(() => {
     const normalizedQuery = templateQuery.trim().toLocaleLowerCase("zh-CN");
-    return SYSTEM_AGENT_TEMPLATE_PRESETS.filter((template) => {
+    return agentTemplates.filter((template) => {
       if (templateCategory !== "all" && template.category !== templateCategory) {
         return false;
       }
@@ -74,7 +90,7 @@ export function CreateAgentModal({
       ].join(" ").toLocaleLowerCase("zh-CN");
       return haystack.includes(normalizedQuery);
     });
-  }, [templateCategory, templateQuery, tx]);
+  }, [agentTemplates, templateCategory, templateQuery, tx]);
   const [draft, setDraft] = useState(() => createDraftFromTemplate(selectedTemplate));
   const skillMatches = useMemo(
     () => resolveAgentTemplateSkillMatches(selectedTemplate, workspaceSkills),
@@ -159,23 +175,20 @@ export function CreateAgentModal({
             <div className="agent-template-market" aria-label={tx("Agent 模板市场", "Agent template marketplace")}>
               <div className="agent-template-market__toolbar">
                 <div className="agent-template-market__tabs" aria-label={tx("模板范围", "Template scope")} role="tablist">
-                  {([
-                    ["all", tx("全部", "All")],
-                    ["finance", tx("金融", "Finance")],
-                    ["product", tx("产品", "Product")],
-                    ["design", tx("设计", "Design")],
-                  ] as const).map(([value, label]) => (
-                    <button
-                      aria-selected={templateCategory === value}
-                      className={`agent-template-market__tab${templateCategory === value ? " agent-template-market__tab--active" : ""}`}
-                      key={value}
-                      onClick={() => setTemplateCategory(value)}
-                      role="tab"
-                      type="button"
-                    >
-                      {label}
-                    </button>
-                  ))}
+                  {[["all", tx("全部", "All")] as const, ...templateCategories.map((category) => [category, translateTemplateCategory(category, tx)] as const)].map(
+                    ([value, label]) => (
+                      <button
+                        aria-selected={templateCategory === value}
+                        className={`agent-template-market__tab${templateCategory === value ? " agent-template-market__tab--active" : ""}`}
+                        key={value}
+                        onClick={() => setTemplateCategory(value)}
+                        role="tab"
+                        type="button"
+                      >
+                        {label}
+                      </button>
+                    ),
+                  )}
                 </div>
                 <label className="agent-template-market__search">
                   <AppIcon name="search" />
@@ -382,7 +395,11 @@ function translateTemplateCategory(
   if (category === "product") {
     return tx("产品", "Product");
   }
-  return tx("设计", "Design");
+  if (category === "design") {
+    return tx("设计", "Design");
+  }
+  // 导入模板的 category（如 engineering/academic/legal）无固定翻译，回退为原值。
+  return category || tx("其他", "Other");
 }
 
 function iconForTemplateCategory(category: SystemAgentTemplatePreset["category"]): "costs" | "taskBoard" | "templates" {
@@ -392,5 +409,6 @@ function iconForTemplateCategory(category: SystemAgentTemplatePreset["category"]
   if (category === "product") {
     return "taskBoard";
   }
+  // design 及所有导入模板 category 回退到通用 templates 图标。
   return "templates";
 }

@@ -37,6 +37,9 @@ Commands:
   skill list                List workspace skills
   skill import              Import a skill from a supported external URL
   skill export              Export one or more skills as a zip bundle
+  template import           Import agent templates from agency-agents-zh Markdown
+  template list             List agent templates (system presets + imported)
+  template remove           Remove an imported agent template by id
   output attach             Add a runtime-output attachment manifest entry
   output sheets-result      Register an Agent-executed Google Sheet result
   output google-docs        Register Google Docs operations

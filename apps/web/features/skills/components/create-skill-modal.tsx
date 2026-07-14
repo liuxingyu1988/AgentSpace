@@ -216,7 +216,7 @@ export function CreateSkillModal({
 interface SkillPresetCard {
   key: string;
   label: string;
-  category: "finance" | "product" | "design";
+  category: string;
   templateName: string;
   sourceType: AgentTemplateSkillRecommendation["sourceType"];
   sourceUrl: string;

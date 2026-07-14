@@ -1,6 +1,8 @@
 import type { WorkspaceSkill } from "./workspace.ts";
 
-export type AgentTemplateId = "finance-analyst" | "product-manager" | "product-designer";
+// 模板 ID：系统预置为固定 slug（如 finance-analyst），从 agency-agents-zh 导入的为 `agency:<slug>` 前缀。
+// 放开为 string 以支持工作区自定义模板入库后扩展（详见 db agent_template 表）。
+export type AgentTemplateId = string;
 
 export type AgentTemplateSkillRequirement = "required" | "recommended" | "optional";
 
@@ -18,7 +20,8 @@ export interface AgentTemplateSkillRecommendation {
 export interface SystemAgentTemplatePreset {
   id: AgentTemplateId;
   version: number;
-  category: "finance" | "product" | "design";
+  // 放开为 string：系统预置为 finance/product/design，导入模板沿用 agency-agents-zh 目录名（engineering/legal 等）。
+  category: string;
   displayName: string;
   shortDescription: string;
   defaultAgentName: string;
@@ -29,6 +32,10 @@ export interface SystemAgentTemplatePreset {
   traits: string[];
   instructions: string;
   skillRecommendations: AgentTemplateSkillRecommendation[];
+  // 来源标记：undefined 视为系统预置常量；「agency-agents-zh」= 从 agency-agents-zh 导入的自定义模板（入库）。
+  source?: "system" | "agency-agents-zh";
+  // 导入模板的原始 slug（如 engineering-code-reviewer），系统预置无此字段。
+  sourceSlug?: string;
 }
 
 export interface AgentTemplateSkillMatch {

@@ -199,6 +199,8 @@ export {
 } from "./skills/import.ts";
 export {
   resolveSystemAgentTemplateForWorkspaceSync,
+  listAgentTemplatesForWorkspaceSync,
+  storedAgentTemplateToPreset,
   type ResolvedAgentTemplateForWorkspace,
 } from "./agent-templates/agent-templates.ts";
 

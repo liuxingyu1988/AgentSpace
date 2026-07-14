@@ -1,4 +1,4 @@
-export const POSTGRES_SCHEMA_VERSION = "24";
+export const POSTGRES_SCHEMA_VERSION = "25";
 
 export const POSTGRES_TABLE_NAMES = [
   "app_metadata",
@@ -46,6 +46,7 @@ export const POSTGRES_TABLE_NAMES = [
   "runtime_app_skill_binding",
   "skill_import_event",
   "agent_skill",
+  "agent_template",
   "knowledge_page_assignment_policy",
   "agent_knowledge_page",
   "knowledge_proposal",
@@ -867,6 +868,33 @@ export function getPostgresSchemaStatements(): string[] {
     `
       ALTER TABLE agent_skill
       ADD COLUMN IF NOT EXISTS agent_id TEXT
+    `,
+    `
+      CREATE TABLE IF NOT EXISTS agent_template (
+        workspace_id TEXT NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        category TEXT NOT NULL DEFAULT '',
+        display_name TEXT NOT NULL DEFAULT '',
+        short_description TEXT NOT NULL DEFAULT '',
+        default_agent_name TEXT NOT NULL DEFAULT '',
+        default_remark_name TEXT NOT NULL DEFAULT '',
+        default_title TEXT NOT NULL DEFAULT '',
+        summary TEXT NOT NULL DEFAULT '',
+        fit TEXT NOT NULL DEFAULT '',
+        traits_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        instructions TEXT NOT NULL DEFAULT '',
+        skill_recommendations_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        source TEXT NOT NULL DEFAULT 'agency-agents-zh',
+        source_slug TEXT,
+        created_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL,
+        PRIMARY KEY (workspace_id, id)
+      )
+    `,
+    `
+      CREATE INDEX IF NOT EXISTS idx_agent_template_workspace_category
+        ON agent_template(workspace_id, category)
     `,
     `
       CREATE TABLE IF NOT EXISTS knowledge_page_assignment_policy (

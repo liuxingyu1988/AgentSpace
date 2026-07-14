@@ -1,0 +1,259 @@
+// 数字员工模板的 PostgreSQL 持久化访问（agent_template 表）。
+// 从 agency-agents-zh 导入的模板入库后通过此处增删查；
+// 与 domain 层 SystemAgentTemplatePreset 对齐，供 services 层合并为统一模板列表。
+import { DEFAULT_WORKSPACE_ID, getDatabase, withTransaction } from "./database.ts";
+import type { StoredAgentTemplateRecord } from "./types.ts";
+
+const DEFAULT_AGENT_TEMPLATE_SOURCE = "agency-agents-zh";
+
+// upsert 入参：与 StoredAgentTemplateRecord 对齐，但 workspaceId/时间戳/source 可省略走默认值。
+export interface UpsertStoredAgentTemplateInput {
+  workspaceId?: string;
+  id: string;
+  version: number;
+  category: string;
+  displayName: string;
+  shortDescription: string;
+  defaultAgentName: string;
+  defaultRemarkName: string;
+  defaultTitle: string;
+  summary: string;
+  fit: string;
+  traits: string[];
+  instructions: string;
+  skillRecommendationsJson: string;
+  source?: string;
+  sourceSlug?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+// 列出指定工作区下的全部导入模板，按显示名排序。
+export function listStoredAgentTemplatesSync(
+  workspaceId = DEFAULT_WORKSPACE_ID,
+): StoredAgentTemplateRecord[] {
+  const db = getDatabase();
+  const rows = db
+    .prepare(
+      `SELECT
+        workspace_id AS workspaceId,
+        id,
+        version,
+        category,
+        display_name AS displayName,
+        short_description AS shortDescription,
+        default_agent_name AS defaultAgentName,
+        default_remark_name AS defaultRemarkName,
+        default_title AS defaultTitle,
+        summary,
+        fit,
+        traits_json AS traitsJson,
+        instructions,
+        skill_recommendations_json AS skillRecommendationsJson,
+        source,
+        source_slug AS sourceSlug,
+        created_at AS createdAt,
+        updated_at AS updatedAt
+      FROM agent_template
+      WHERE workspace_id = ?
+      ORDER BY LOWER(display_name) ASC, id ASC`,
+    )
+    .all(workspaceId) as Array<Record<string, unknown>>;
+
+  return rows
+    .map((row) => mapStoredAgentTemplateRecord(row))
+    .filter((row): row is StoredAgentTemplateRecord => row !== null);
+}
+
+// 按 id 读取单个导入模板；不存在返回 null。
+export function readStoredAgentTemplateSync(
+  id: string,
+  workspaceId = DEFAULT_WORKSPACE_ID,
+): StoredAgentTemplateRecord | null {
+  const db = getDatabase();
+  const row = db
+    .prepare(
+      `SELECT
+        workspace_id AS workspaceId,
+        id,
+        version,
+        category,
+        display_name AS displayName,
+        short_description AS shortDescription,
+        default_agent_name AS defaultAgentName,
+        default_remark_name AS defaultRemarkName,
+        default_title AS defaultTitle,
+        summary,
+        fit,
+        traits_json AS traitsJson,
+        instructions,
+        skill_recommendations_json AS skillRecommendationsJson,
+        source,
+        source_slug AS sourceSlug,
+        created_at AS createdAt,
+        updated_at AS updatedAt
+      FROM agent_template
+      WHERE workspace_id = ? AND id = ?`,
+    )
+    .get(workspaceId, id) as Record<string, unknown> | undefined;
+
+  return row ? mapStoredAgentTemplateRecord(row) : null;
+}
+
+// 新增或覆盖模板（按 workspace_id + id 复合主键 upsert）。
+// 冲突时保留原 created_at，刷新 updated_at 与全部业务字段。
+export function upsertStoredAgentTemplateSync(
+  input: UpsertStoredAgentTemplateInput,
+): StoredAgentTemplateRecord {
+  const db = getDatabase();
+  const workspaceId = input.workspaceId ?? DEFAULT_WORKSPACE_ID;
+  const now = new Date().toISOString();
+  const createdAt = input.createdAt ?? now;
+  const updatedAt = input.updatedAt ?? now;
+  const source = input.source?.trim() || DEFAULT_AGENT_TEMPLATE_SOURCE;
+
+  withTransaction(db, () => {
+    db.prepare(
+      `INSERT INTO agent_template (
+        workspace_id,
+        id,
+        version,
+        category,
+        display_name,
+        short_description,
+        default_agent_name,
+        default_remark_name,
+        default_title,
+        summary,
+        fit,
+        traits_json,
+        instructions,
+        skill_recommendations_json,
+        source,
+        source_slug,
+        created_at,
+        updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?, ?, ?, ?)
+      ON CONFLICT (workspace_id, id) DO UPDATE SET
+        version = EXCLUDED.version,
+        category = EXCLUDED.category,
+        display_name = EXCLUDED.display_name,
+        short_description = EXCLUDED.short_description,
+        default_agent_name = EXCLUDED.default_agent_name,
+        default_remark_name = EXCLUDED.default_remark_name,
+        default_title = EXCLUDED.default_title,
+        summary = EXCLUDED.summary,
+        fit = EXCLUDED.fit,
+        traits_json = EXCLUDED.traits_json,
+        instructions = EXCLUDED.instructions,
+        skill_recommendations_json = EXCLUDED.skill_recommendations_json,
+        source = EXCLUDED.source,
+        source_slug = EXCLUDED.source_slug,
+        updated_at = EXCLUDED.updated_at`,
+    ).run(
+      workspaceId,
+      input.id,
+      input.version,
+      input.category,
+      input.displayName,
+      input.shortDescription,
+      input.defaultAgentName,
+      input.defaultRemarkName,
+      input.defaultTitle,
+      input.summary,
+      input.fit,
+      JSON.stringify(input.traits),
+      input.instructions,
+      input.skillRecommendationsJson,
+      source,
+      input.sourceSlug ?? null,
+      createdAt,
+      updatedAt,
+    );
+  });
+
+  const stored = readStoredAgentTemplateSync(input.id, workspaceId);
+  if (!stored) {
+    throw new Error(`Failed to persist agent template "${input.id}".`);
+  }
+  return stored;
+}
+
+// 按 id 删除导入模板；返回是否实际删除了行。
+export function deleteStoredAgentTemplateSync(
+  id: string,
+  workspaceId = DEFAULT_WORKSPACE_ID,
+): boolean {
+  const db = getDatabase();
+  const result = db
+    .prepare(
+      `DELETE FROM agent_template
+       WHERE workspace_id = ? AND id = ?`,
+    )
+    .run(workspaceId, id);
+  return result.changes > 0;
+}
+
+// 将数据库行映射为 StoredAgentTemplateRecord；字段缺失时返回 null 丢弃脏行。
+function mapStoredAgentTemplateRecord(value: Record<string, unknown>): StoredAgentTemplateRecord | null {
+  if (
+    typeof value.workspaceId !== "string" ||
+    typeof value.id !== "string" ||
+    typeof value.category !== "string" ||
+    typeof value.displayName !== "string" ||
+    typeof value.shortDescription !== "string" ||
+    typeof value.defaultAgentName !== "string" ||
+    typeof value.defaultRemarkName !== "string" ||
+    typeof value.defaultTitle !== "string" ||
+    typeof value.summary !== "string" ||
+    typeof value.fit !== "string" ||
+    typeof value.traitsJson !== "string" ||
+    typeof value.instructions !== "string" ||
+    typeof value.skillRecommendationsJson !== "string" ||
+    typeof value.source !== "string" ||
+    typeof value.createdAt !== "string" ||
+    typeof value.updatedAt !== "string"
+  ) {
+    return null;
+  }
+
+  // version 为 INTEGER，pg 驱动通常返回 number，个别封装可能返回字符串，统一用 Number 兜底。
+  const version = Number(value.version);
+  if (!Number.isFinite(version)) {
+    return null;
+  }
+
+  return {
+    workspaceId: value.workspaceId,
+    id: value.id,
+    version,
+    category: value.category,
+    displayName: value.displayName,
+    shortDescription: value.shortDescription,
+    defaultAgentName: value.defaultAgentName,
+    defaultRemarkName: value.defaultRemarkName,
+    defaultTitle: value.defaultTitle,
+    summary: value.summary,
+    fit: value.fit,
+    traits: parseStringArray(value.traitsJson),
+    instructions: value.instructions,
+    skillRecommendationsJson: value.skillRecommendationsJson,
+    source: value.source,
+    sourceSlug: typeof value.sourceSlug === "string" ? value.sourceSlug : undefined,
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+  };
+}
+
+// 解析 JSONB 字符串数组；非法 JSON 或非数组时返回空数组。
+function parseStringArray(json: string): string[] {
+  try {
+    const parsed = JSON.parse(json);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter((item): item is string => typeof item === "string");
+  } catch {
+    return [];
+  }
+}

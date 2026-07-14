@@ -272,6 +272,131 @@ test("workspace init --reset clears JSON state but preserves PG", () => {
   assert.ok(user, "owner user row should still exist after --reset");
 });
 
+// ─── workspace list / workspace status --workspace ────────────────────────
+// 覆盖用户上一轮反馈："workspace status --json 拿不到 workspace.id"，
+// 修复方式为：status 接受 --workspace 并回显；新增 list 一并列出。
+
+interface ListPayload {
+  ok: boolean;
+  count: number;
+  workspaces: Array<{ id: string; slug: string; name: string; createdBy: string; createdAt: string }>;
+}
+
+test("workspace list --json 列出全部未被归档的 PG workspace（包含 id/slug）", () => {
+  // 先 init 一个 PG-backed workspace，确保至少有一条记录
+  const initCapture = captureOutput(() =>
+    runWorkspaceCommand(
+      "init",
+      [
+        "--name", "明理律师事务所",
+        "--owner", "王主任",
+        "--owner-email", "wang@minglilaw.com",
+        "--owner-role", "主任合伙人",
+        "--json",
+      ],
+      "json",
+    ),
+  );
+  assert.equal(initCapture.result, 0);
+
+  const { logs, result } = captureOutput(() =>
+    runWorkspaceCommand("list", ["--json"], "json"),
+  );
+  assert.equal(result, 0);
+
+  const payload = JSON.parse(logs.join("\n")) as ListPayload;
+  assert.equal(payload.ok, true);
+  assert.ok(payload.count >= 1);
+  // 至少包含明理这个 workspace
+  const target = payload.workspaces.find((w) => w.name === "明理律师事务所");
+  assert.ok(target, "list 必须包含刚 init 创建的 workspace");
+  assert.ok(target!.id.length > 0);
+  assert.ok(target!.slug.length > 0);
+  // createdBy 应等于 owner.id（来自 init 输出）
+  const initPayload = JSON.parse(initCapture.logs.join("\n")) as InitPayload;
+  assert.equal(target!.createdBy, initPayload.owner.id);
+  // ISO 时间戳格式
+  assert.match(target!.createdAt, /^\d{4}-\d{2}-\d{2}T/);
+});
+
+test("workspace list 在空 PG 时返回 ok / count=0 / workspaces=[]", () => {
+  // beforeEach 已经清空 workspace 表；这里直接验证空表行为
+  const { logs, result } = captureOutput(() =>
+    runWorkspaceCommand("list", ["--json"], "json"),
+  );
+  assert.equal(result, 0);
+
+  const payload = JSON.parse(logs.join("\n")) as ListPayload;
+  assert.equal(payload.ok, true);
+  assert.equal(payload.count, 0);
+  assert.deepEqual(payload.workspaces, []);
+});
+
+test("workspace status --workspace <id> 把 workspaceId / workspaceSlug 回显在 JSON 里", () => {
+  // 先建一个 PG workspace
+  const initCapture = captureOutput(() =>
+    runWorkspaceCommand(
+      "init",
+      [
+        "--name", "明理律师事务所",
+        "--owner", "王主任",
+        "--owner-email", "wang@minglilaw.com",
+        "--owner-role", "主任合伙人",
+        "--json",
+      ],
+      "json",
+    ),
+  );
+  assert.equal(initCapture.result, 0);
+  const initPayload = JSON.parse(initCapture.logs.join("\n")) as InitPayload;
+
+  // status --workspace 用 init 拿到的 id
+  const { logs, result } = captureOutput(() =>
+    runWorkspaceCommand(
+      "status",
+      ["--workspace", initPayload.workspace.id, "--json"],
+      "json",
+    ),
+  );
+  assert.equal(result, 0);
+
+  const summary = JSON.parse(logs.join("\n")) as Record<string, string | number>;
+  assert.equal(summary.organization, "明理律师事务所");
+  assert.equal(summary.workspaceId, initPayload.workspace.id);
+  assert.equal(summary.workspaceSlug, initPayload.workspace.slug);
+});
+
+test("workspace status --workspace <slug> 也能解析（slug 等价 id）", () => {
+  const initCapture = captureOutput(() =>
+    runWorkspaceCommand(
+      "init",
+      [
+        "--name", "明理律师事务所",
+        "--owner", "王主任",
+        "--owner-email", "wang@minglilaw.com",
+        "--owner-role", "主任合伙人",
+        "--json",
+      ],
+      "json",
+    ),
+  );
+  assert.equal(initCapture.result, 0);
+  const initPayload = JSON.parse(initCapture.logs.join("\n")) as InitPayload;
+
+  const { logs, result } = captureOutput(() =>
+    runWorkspaceCommand(
+      "status",
+      ["--workspace", initPayload.workspace.slug, "--json"],
+      "json",
+    ),
+  );
+  assert.equal(result, 0);
+
+  const summary = JSON.parse(logs.join("\n")) as Record<string, string | number>;
+  assert.equal(summary.workspaceId, initPayload.workspace.id);
+  assert.equal(summary.workspaceSlug, initPayload.workspace.slug);
+});
+
 function seedWorkspace(): void {
   resetWorkspaceStateSync();
   initializeOrganizationSync({

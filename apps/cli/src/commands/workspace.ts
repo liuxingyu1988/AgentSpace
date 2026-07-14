@@ -3,6 +3,7 @@ import {
   listWorkspaceContextChannelsSync,
   listWorkspaceContextDocumentsSync,
   listWorkspaceContextEntitiesSync,
+  listWorkspaceSummariesSync,
   resolveWorkspaceContextEntitySync,
   readWorkspaceSummarySync,
   resetWorkspaceStateSync,
@@ -25,7 +26,23 @@ export function runWorkspaceCommand(
   }
 
   if (subcommand === "status") {
-    writeData(format, readWorkspaceSummarySync());
+    const { flags } = parseArgs(args);
+    const workspaceRef = getStringFlag(flags, "workspace");
+    if (workspaceRef && !workspaceRef.trim()) {
+      console.error("Usage: agent-space workspace status [--workspace <id|slug>] [--json]");
+      return 1;
+    }
+    // 不传 --workspace 时维持旧行为（默认工作区 / legacy IM demo）；
+    // 传了时由 readWorkspaceSummarySync 把 id/slug 一并回显，方便运维确认上下文。
+    writeData(format, readWorkspaceSummarySync(workspaceRef?.trim() || undefined));
+    return 0;
+  }
+
+  if (subcommand === "list") {
+    // 列出所有未归档的 PG workspace，按 created_at DESC。
+    // 用于 CLI 用户在拿不到 id/slug 时确认 workspace 标识。
+    const summaries = listWorkspaceSummariesSync();
+    writeData(format, { ok: true, count: summaries.length, workspaces: summaries });
     return 0;
   }
 
@@ -95,7 +112,8 @@ export function runWorkspaceCommand(
     return 0;
   }
 
-  console.error("Usage: agent-space workspace status [--json]");
+  console.error("Usage: agent-space workspace status [--workspace <id|slug>] [--json]");
+  console.error("   or: agent-space workspace list [--json]");
   console.error("   or: agent-space workspace context <subcommand> [options] [--json]");
   console.error(
     "   or: agent-space workspace init --reset [--json]",

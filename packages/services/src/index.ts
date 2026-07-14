@@ -39,6 +39,7 @@ export {
   bootstrapWorkspaceSync,
   initializeOrganizationSync,
   addHumanMemberSync,
+  listWorkspaceSummariesSync,
   readWorkspaceSnapshotSync,
   readWorkspaceSummarySync,
 } from "./workspace/workspace.ts";

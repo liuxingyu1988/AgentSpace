@@ -7,6 +7,7 @@ export type {
   StoredAgentKnowledgePageRecord,
   StoredSkillImportEventRecord,
   StoredAgentTemplateRecord,
+  LegalPluginReviewStatus,
   ChannelAccessRequestStatus,
   ChannelInvitationStatus,
   ChannelParticipantStatus,

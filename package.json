@@ -25,6 +25,7 @@
     "lint:web": "npm --prefix apps/web run lint",
     "test:web": "npm --prefix apps/web run test",
     "test:e2e:web": "npm --prefix apps/web run test:e2e",
+    "test:db": "node --experimental-strip-types --test packages/db/src/agent-templates.test.ts",
     "quality:web": "npm --prefix apps/web run typecheck && npm --prefix apps/web run typecheck:test && npm --prefix apps/web run lint && npm --prefix apps/web run test"
   }
 }

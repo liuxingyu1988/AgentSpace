@@ -801,9 +801,32 @@ export interface StoredSkillImportEventRecord {
   importedAt: string;
 }
 
-// 从 agency-agents-zh 导入的数字员工模板存储记录（agent_template 表）。
+// ─────────────────────────────────────────────────────────────────────────────
+// J3 ⚠️ Apache 2.0 attribution 风险标注
+// 用户已知风险：J3 ⚠️ Apache 2.0 attribution 缺失；强烈建议律所法务团队独立合规审查。
+// 本文件为法律域 plugin 集成的 db 层类型定义（TS-001 PREFACTOR）。
+// 涉及的源字符串（"claude-for-legal:<plugin>"）是 spec D-1 契约值，
+// 见 docs/legal-plugin-integration-spec.md §「D-1 数据模型」。
+// ─────────────────────────────────────────────────────────────────────────────
+
+// 校审状态：律所律师对 legal-plugin 模板的复核状态。
+// 仅 legal-plugin:<plugin>:<skill> 类模板使用；其它来源（系统预置 / agency-agents-zh）保持空值即可。
+// pending = 待校；approved = 已校；flagged = 有疑（必须配合 notes）。
+export type LegalPluginReviewStatus = "pending" | "approved" | "flagged";
+
+// 运行时类型守卫：仅这三个字符串字面量被接受为合法 review_status，
+// 与 PostgreSQL `CHECK (review_status IN ('pending', 'approved', 'flagged'))` 对齐。
+export function isLegalPluginReviewStatus(value: unknown): value is LegalPluginReviewStatus {
+  return value === "pending" || value === "approved" || value === "flagged";
+}
+
+// 从 agency-agents-zh / legal-plugin 导入的数字员工模板存储记录（agent_template 表）。
 // 与 domain 层 SystemAgentTemplatePreset 对应：traits 解析为 string[]，
 // skillRecommendations 保留 JSON 字符串由 services 层反序列化。
+//
+// reviewStatus / reviewedBy / reviewedAt / notes 是 PREFACTOR TS-001 为法律域 plugin
+// 集成扩展的 4 个 optional 字段：旧记录（无 review 流程）解析时一律为 undefined，
+// 不影响 system / agency-agents-zh 来源模板。schema 列扩展与写入路径在后续 TS-002 落地。
 export interface StoredAgentTemplateRecord {
   workspaceId: string;
   id: string;
@@ -821,6 +844,14 @@ export interface StoredAgentTemplateRecord {
   skillRecommendationsJson: string;
   source: string;
   sourceSlug?: string;
+  /** 校审状态。旧数据 / 系统预置 / agency-agents-zh 模板均为 undefined。 */
+  reviewStatus?: LegalPluginReviewStatus;
+  /** 校审律师姓名。空串表示未审；与 reviewedAt 联动。 */
+  reviewedBy?: string;
+  /** 校审时间。ISO-8601 字符串；NULL 时为 undefined（旧数据 / 未审）。 */
+  reviewedAt?: string;
+  /** 校审备注。flagged 时必填；approved / pending 可空。 */
+  notes?: string;
   createdAt: string;
   updatedAt: string;
 }

@@ -1,8 +1,13 @@
 // 数字员工模板的 PostgreSQL 持久化访问（agent_template 表）。
-// 从 agency-agents-zh 导入的模板入库后通过此处增删查；
+// 从 agency-agents-zh / legal-plugin 导入的模板入库后通过此处增删查；
 // 与 domain 层 SystemAgentTemplatePreset 对齐，供 services 层合并为统一模板列表。
+//
+// J3 ⚠️ Apache 2.0 attribution 风险标注
+// 用户已知风险：J3 ⚠️ Apache 2.0 attribution 缺失；强烈建议律所法务团队独立合规审查。
+// 本文件涉及法律域 plugin 集成（TS-001 PREFACTOR），schema 列扩展与写入路径
+// 在后续 TS-002 落地。PREFACTOR 阶段仅类型扩展，不动 SQL / schema。
 import { DEFAULT_WORKSPACE_ID, getDatabase, withTransaction } from "./database.ts";
-import type { StoredAgentTemplateRecord } from "./types.ts";
+import { isLegalPluginReviewStatus, type StoredAgentTemplateRecord } from "./types.ts";
 
 const DEFAULT_AGENT_TEMPLATE_SOURCE = "agency-agents-zh";
 
@@ -195,7 +200,13 @@ export function deleteStoredAgentTemplateSync(
 }
 
 // 将数据库行映射为 StoredAgentTemplateRecord；字段缺失时返回 null 丢弃脏行。
-function mapStoredAgentTemplateRecord(value: Record<string, unknown>): StoredAgentTemplateRecord | null {
+//
+// PREFACTOR TS-001 扩展：
+//  - review 4 字段（reviewStatus / reviewedBy / reviewedAt / notes）一律以 optional 形式读取；
+//  - 行缺失或类型错时安全降级为 undefined（旧数据 / 损坏行不抛错）；
+//  - reviewStatus 用 isLegalPluginReviewStatus 守卫，未通过则 undefined。
+// 导出此函数仅为单元测试；运行时调用方是同文件内 listStoredAgentTemplatesSync / readStoredAgentTemplateSync。
+export function mapStoredAgentTemplateRecord(value: Record<string, unknown>): StoredAgentTemplateRecord | null {
   if (
     typeof value.workspaceId !== "string" ||
     typeof value.id !== "string" ||
@@ -240,6 +251,10 @@ function mapStoredAgentTemplateRecord(value: Record<string, unknown>): StoredAge
     skillRecommendationsJson: value.skillRecommendationsJson,
     source: value.source,
     sourceSlug: typeof value.sourceSlug === "string" ? value.sourceSlug : undefined,
+    reviewStatus: isLegalPluginReviewStatus(value.reviewStatus) ? value.reviewStatus : undefined,
+    reviewedBy: typeof value.reviewedBy === "string" ? value.reviewedBy : undefined,
+    reviewedAt: typeof value.reviewedAt === "string" ? value.reviewedAt : undefined,
+    notes: typeof value.notes === "string" ? value.notes : undefined,
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
   };

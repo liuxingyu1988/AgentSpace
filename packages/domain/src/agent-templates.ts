@@ -1,5 +1,13 @@
 import type { WorkspaceSkill } from "./workspace.ts";
 
+// ─────────────────────────────────────────────────────────────────────────────
+// J3 ⚠️ Apache 2.0 attribution 风险标注
+// 用户已知风险：J3 ⚠️ Apache 2.0 attribution 缺失；强烈建议律所法务团队独立合规审查。
+// 本文件为法律域 plugin 集成的 domain 层类型定义（TS-001 PREFACTOR）。
+// 涉及的源字符串（"claude-for-legal:<plugin>"）是 spec D-1 契约值，
+// 见 docs/legal-plugin-integration-spec.md §「D-1 数据模型」。
+// ─────────────────────────────────────────────────────────────────────────────
+
 // 模板 ID：系统预置为固定 slug（如 finance-analyst），从 agency-agents-zh 导入的为 `agency:<slug>` 前缀。
 // 放开为 string 以支持工作区自定义模板入库后扩展（详见 db agent_template 表）。
 export type AgentTemplateId = string;
@@ -17,6 +25,24 @@ export interface AgentTemplateSkillRecommendation {
   searchTerms: string[];
 }
 
+// 法律域 plugin slug 字面量联合（与 db 层 StoredAgentTemplateRecord.source 对齐）。
+// 新增 plugin 时只需在此处追加，编译期保证 source 字段值受控。
+// 命名空间约束参见 `legal-plugin-integration-spec` §「ID 命名空间冲突预防」。
+export type LegalPluginSlug =
+  | "commercial-legal"
+  | "litigation-legal"
+  | "ai-governance-legal"
+  | "ip-legal"
+  | "privacy-legal";
+
+// 模板来源字面量联合：系统预置 + agency-agents-zh 导入 + 法律域 plugin（5 个固定 slug）。
+// 实际取值形如 "claude-for-legal:commercial-legal"；模板 id 形如 "legal-plugin:commercial-legal:review"。
+// 不放开为 string 的原因：web 渲染按 source 分流，闭合字面量让错别字在编译期报错。
+export type AgentTemplateSource =
+  | "system"
+  | "agency-agents-zh"
+  | `claude-for-legal:${LegalPluginSlug}`;
+
 export interface SystemAgentTemplatePreset {
   id: AgentTemplateId;
   version: number;
@@ -32,8 +58,10 @@ export interface SystemAgentTemplatePreset {
   traits: string[];
   instructions: string;
   skillRecommendations: AgentTemplateSkillRecommendation[];
-  // 来源标记：undefined 视为系统预置常量；「agency-agents-zh」= 从 agency-agents-zh 导入的自定义模板（入库）。
-  source?: "system" | "agency-agents-zh";
+  // 来源标记：undefined 视为系统预置常量；
+  // 「agency-agents-zh」= 从 agency-agents-zh 导入的自定义模板（入库）；
+  // 「claude-for-legal:<plugin>」= 法律域 plugin 翻译版模板（律所版专用）。
+  source?: AgentTemplateSource;
   // 导入模板的原始 slug（如 engineering-code-reviewer），系统预置无此字段。
   sourceSlug?: string;
 }

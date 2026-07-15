@@ -42,8 +42,8 @@ import {
 const SIGNUP_ENV = "PUBLIC_SELF_SERVICE_SIGNUP_ENABLED";
 const REPO_OVERRIDE = "AGENT_SPACE_REPOSITORY_ENV_OVERRIDE";
 
-let originalSignup: string | undefined;
-let originalOverride: string | undefined;
+let _originalSignup: string | undefined;
+let _originalOverride: string | undefined;
 
 beforeEach(() => {
   const db = getDatabase();
@@ -61,8 +61,8 @@ beforeEach(() => {
   mockCookieStore.get.mockReturnValue(undefined);
   mockHeaderStore.get.mockReturnValue(undefined);
 
-  originalSignup = process.env[SIGNUP_ENV];
-  originalOverride = process.env[REPO_OVERRIDE];
+  _originalSignup = process.env[SIGNUP_ENV];
+  _originalOverride = process.env[REPO_OVERRIDE];
   // process.env must win over any repository .env so tests are deterministic.
   process.env[REPO_OVERRIDE] = "0";
   process.env[SIGNUP_ENV] = "true";

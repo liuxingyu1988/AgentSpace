@@ -9,8 +9,12 @@ import {
 } from "@agent-space/domain";
 import {
   isLegalPluginReviewStatus,
+  listStoredAgentTemplatesPendingReviewSync,
   listStoredAgentTemplatesSync,
+  markStoredAgentTemplateReviewSync,
   readStoredAgentTemplateSync,
+  type LegalPluginReviewStatus,
+  type MarkAgentTemplateReviewInput,
   type StoredAgentTemplateRecord,
 } from "@agent-space/db";
 import { listWorkspaceSkillsSync } from "../skills/skills.ts";
@@ -20,6 +24,54 @@ import { listWorkspaceSkillsSync } from "../skills/skills.ts";
 // re-export 法律域 review 状态类型守卫,让 services 层调用方不直接穿透到 db 包。
 // 对应 issue #3 AC 第 4 项:运行时类型守卫 isLegalPluginReviewStatus 在 services 层新增。
 export { isLegalPluginReviewStatus };
+
+// ─── TS-003 P0-1 法律域 review notice / service 包装 ────────────────────────
+//
+// 数据流约定(对应 spec D-2 / D-8):
+//  - markTemplateReviewStatusSync：CLI / web 共用写入入口；薄包装到 db 函数,
+//    仅做格式转换,不重复校验(校验全部走 db validateMarkReviewInput,便于多端契约一致)。
+//  - resolveLegalPluginReviewStatus:把 StoredAgentTemplateRecord 的 reviewStatus
+//    翻译为 {status, notice},UI / CLI 顶部按 status 切换提示语,字符串锁死 spec D-8。
+
+export interface LegalPluginReviewNotice {
+  status: LegalPluginReviewStatus;
+  notice: string;
+}
+
+// spec D-8 notice 字面量(律所复核提示语),三种状态对应三段文案,UI 共用。
+const LEGAL_PLUGIN_REVIEW_NOTICES = {
+  approved: "该模板已经律师复核通过，可放心使用。",
+  flagged: "该模板有律师标记的疑点，请查看复核备注后再使用。",
+  pending: "该模板尚待律师复核，仅作预览，请勿用于正式任务。",
+} as const satisfies Record<LegalPluginReviewStatus, string>;
+
+// 服务层入口:把 StoredAgentTemplateRecord 的 reviewStatus 翻译成 {status, notice}。
+// 缺省 reviewer / reviewedAt / notes 视为 pending;旧数据 reviewStatus=undefined 时也回退 pending。
+// 单元测试锁死三段字面量,提示语文案调整必须改 LEGAL_PLUGIN_REVIEW_NOTICES 同时更新测试。
+export function resolveLegalPluginReviewStatus(
+  record: Pick<StoredAgentTemplateRecord, "reviewStatus" | "reviewedBy" | "reviewedAt" | "notes">,
+): LegalPluginReviewNotice {
+  if (record.reviewStatus === "approved" || record.reviewStatus === "flagged") {
+    return { status: record.reviewStatus, notice: LEGAL_PLUGIN_REVIEW_NOTICES[record.reviewStatus] };
+  }
+  return { status: "pending", notice: LEGAL_PLUGIN_REVIEW_NOTICES.pending };
+}
+
+// CLI / web 校审写入统一入口(service 薄包装,delegate 到 db 层)。
+// 返回更新后的 StoredAgentTemplateRecord 供前端展示。
+export function markTemplateReviewStatusSync(
+  id: string,
+  input: MarkAgentTemplateReviewInput,
+  workspaceId?: string,
+): StoredAgentTemplateRecord {
+  return markStoredAgentTemplateReviewSync(id, input, workspaceId);
+}
+
+// 工作区下「待校审」模板列表(spec N-7 用于邮件提醒 + 待校审列表)。
+// 按 idx_agent_template_workspace_review_status 部分索引加速,ORDER 与 db 函数一致。
+export function listPendingReviewTemplatesSync(workspaceId?: string): StoredAgentTemplateRecord[] {
+  return listStoredAgentTemplatesPendingReviewSync(workspaceId);
+}
 
 export interface ResolvedAgentTemplateForWorkspace {
   template: SystemAgentTemplatePreset;

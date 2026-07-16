@@ -200,8 +200,12 @@ export {
 export {
   resolveSystemAgentTemplateForWorkspaceSync,
   listAgentTemplatesForWorkspaceSync,
+  listPendingReviewTemplatesSync,
   storedAgentTemplateToPreset,
+  markTemplateReviewStatusSync,
+  resolveLegalPluginReviewStatus,
   type ResolvedAgentTemplateForWorkspace,
+  type LegalPluginReviewNotice,
 } from "./agent-templates/agent-templates.ts";
 
 // Channels

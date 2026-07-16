@@ -447,3 +447,52 @@ export function markStoredAgentTemplateReviewSync(
   }
   return stored;
 }
+
+// 列出工作区下「待校审」模板（spec N-7 TS-003 P0-2 新增）。
+// 语义：review_status='pending' 且 reviewed_at IS NULL（schema 默认状态下皆满足）。
+// 用途：律所模板管理页「待校审」列表 + 邮件提醒。
+// 性能：WHERE 与 idx_agent_template_workspace_review_status 部分索引对齐
+// （CREATE INDEX ... WHERE review_status = 'pending' AND reviewed_at IS NULL）。
+// 排序：LOWER(display_name) ASC, id ASC；与既有 listStoredAgentTemplatesSync 一致。
+// 全链路测试在 CI docker postgres 验证（参 TS-002 同样的 caveat，单测仅盖 helper）。
+export function listStoredAgentTemplatesPendingReviewSync(
+  workspaceId = DEFAULT_WORKSPACE_ID,
+): StoredAgentTemplateRecord[] {
+  const db = getDatabase();
+  const rows = db
+    .prepare(
+      `SELECT
+        workspace_id AS workspaceId,
+        id,
+        version,
+        category,
+        display_name AS displayName,
+        short_description AS shortDescription,
+        default_agent_name AS defaultAgentName,
+        default_remark_name AS defaultRemarkName,
+        default_title AS defaultTitle,
+        summary,
+        fit,
+        traits_json AS traitsJson,
+        instructions,
+        skill_recommendations_json AS skillRecommendationsJson,
+        source,
+        source_slug AS sourceSlug,
+        review_status AS reviewStatus,
+        reviewed_by AS reviewedBy,
+        reviewed_at AS reviewedAt,
+        notes,
+        created_at AS createdAt,
+        updated_at AS updatedAt
+      FROM agent_template
+      WHERE workspace_id = ?
+        AND review_status = 'pending'
+        AND reviewed_at IS NULL
+      ORDER BY LOWER(display_name) ASC, id ASC`,
+    )
+    .all(workspaceId) as Array<Record<string, unknown>>;
+
+  return rows
+    .map((row) => mapStoredAgentTemplateRecord(row))
+    .filter((row): row is StoredAgentTemplateRecord => row !== null);
+}

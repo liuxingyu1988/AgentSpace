@@ -473,6 +473,7 @@ export {
 export { isLegalPluginReviewStatus } from "./types.ts";
 export {
   listStoredAgentTemplatesBySourceSync,
+  listStoredAgentTemplatesPendingReviewSync,
   listStoredAgentTemplatesSync,
   markStoredAgentTemplateReviewSync,
   readStoredAgentTemplateSync,

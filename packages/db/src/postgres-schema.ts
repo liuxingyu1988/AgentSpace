@@ -1,4 +1,4 @@
-export const POSTGRES_SCHEMA_VERSION = "25";
+export const POSTGRES_SCHEMA_VERSION = "26";
 
 export const POSTGRES_TABLE_NAMES = [
   "app_metadata",
@@ -895,6 +895,27 @@ export function getPostgresSchemaStatements(): string[] {
     `
       CREATE INDEX IF NOT EXISTS idx_agent_template_workspace_category
         ON agent_template(workspace_id, category)
+    `,
+    `
+      ALTER TABLE agent_template
+        ADD COLUMN IF NOT EXISTS review_status TEXT NOT NULL DEFAULT 'pending'
+    `,
+    `
+      ALTER TABLE agent_template
+        ADD COLUMN IF NOT EXISTS reviewed_by TEXT NOT NULL DEFAULT ''
+    `,
+    `
+      ALTER TABLE agent_template
+        ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ
+    `,
+    `
+      ALTER TABLE agent_template
+        ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT ''
+    `,
+    `
+      CREATE INDEX IF NOT EXISTS idx_agent_template_workspace_review_status
+        ON agent_template(workspace_id, review_status)
+        WHERE reviewed_at IS NULL
     `,
     `
       CREATE TABLE IF NOT EXISTS knowledge_page_assignment_policy (

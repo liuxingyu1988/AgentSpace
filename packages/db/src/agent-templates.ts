@@ -4,10 +4,20 @@
 //
 // J3 ⚠️ Apache 2.0 attribution 风险标注
 // 用户已知风险：J3 ⚠️ Apache 2.0 attribution 缺失；强烈建议律所法务团队独立合规审查。
-// 本文件涉及法律域 plugin 集成（TS-001 PREFACTOR），schema 列扩展与写入路径
-// 在后续 TS-002 落地。PREFACTOR 阶段仅类型扩展，不动 SQL / schema。
+// 本文件涉及法律域 plugin 集成：
+//  - TS-001 PREFACTOR：domain source 联合类型 + review 4 字段类型扩展，不动 SQL / schema
+//  - TS-002：D-3 db 函数（listStoredAgentTemplatesBySourceSync /
+//            markStoredAgentTemplateReviewSync）+ D-4 schema 列迁移落地；
+//    SELECT 投影同步加入 review 4 列以便上层消费 review 状态。
+// helper validateMarkReviewInput 给 db / CLI / services 共享复用，
+// 错误前缀严格走 spec N-7：`legal-plugin.review.*`。
+import type { AgentTemplateSource } from "@agent-space/domain";
 import { DEFAULT_WORKSPACE_ID, getDatabase, withTransaction } from "./database.ts";
-import { isLegalPluginReviewStatus, type StoredAgentTemplateRecord } from "./types.ts";
+import {
+  isLegalPluginReviewStatus,
+  type LegalPluginReviewStatus,
+  type StoredAgentTemplateRecord,
+} from "./types.ts";
 
 const DEFAULT_AGENT_TEMPLATE_SOURCE = "agency-agents-zh";
 
@@ -57,6 +67,10 @@ export function listStoredAgentTemplatesSync(
         skill_recommendations_json AS skillRecommendationsJson,
         source,
         source_slug AS sourceSlug,
+        review_status AS reviewStatus,
+        reviewed_by AS reviewedBy,
+        reviewed_at AS reviewedAt,
+        notes,
         created_at AS createdAt,
         updated_at AS updatedAt
       FROM agent_template
@@ -95,6 +109,10 @@ export function readStoredAgentTemplateSync(
         skill_recommendations_json AS skillRecommendationsJson,
         source,
         source_slug AS sourceSlug,
+        review_status AS reviewStatus,
+        reviewed_by AS reviewedBy,
+        reviewed_at AS reviewedAt,
+        notes,
         created_at AS createdAt,
         updated_at AS updatedAt
       FROM agent_template
@@ -103,6 +121,51 @@ export function readStoredAgentTemplateSync(
     .get(workspaceId, id) as Record<string, unknown> | undefined;
 
   return row ? mapStoredAgentTemplateRecord(row) : null;
+}
+
+// 按 source 列出指定工作区下的导入模板（TS-002 D-3 新增）。
+// 典型用途：CLI `template list --source claude-for-legal:commercial-legal` 或
+// web 律所模板管理页按 plugin 分组列出。
+// workspaceId 缺省走 DEFAULT_WORKSPACE_ID（与既有 listStoredAgentTemplatesSync 保持一致）。
+export function listStoredAgentTemplatesBySourceSync(
+  source: AgentTemplateSource,
+  workspaceId = DEFAULT_WORKSPACE_ID,
+): StoredAgentTemplateRecord[] {
+  const db = getDatabase();
+  const rows = db
+    .prepare(
+      `SELECT
+        workspace_id AS workspaceId,
+        id,
+        version,
+        category,
+        display_name AS displayName,
+        short_description AS shortDescription,
+        default_agent_name AS defaultAgentName,
+        default_remark_name AS defaultRemarkName,
+        default_title AS defaultTitle,
+        summary,
+        fit,
+        traits_json AS traitsJson,
+        instructions,
+        skill_recommendations_json AS skillRecommendationsJson,
+        source,
+        source_slug AS sourceSlug,
+        review_status AS reviewStatus,
+        reviewed_by AS reviewedBy,
+        reviewed_at AS reviewedAt,
+        notes,
+        created_at AS createdAt,
+        updated_at AS updatedAt
+      FROM agent_template
+      WHERE workspace_id = ? AND source = ?
+      ORDER BY LOWER(display_name) ASC, id ASC`,
+    )
+    .all(workspaceId, source) as Array<Record<string, unknown>>;
+
+  return rows
+    .map((row) => mapStoredAgentTemplateRecord(row))
+    .filter((row): row is StoredAgentTemplateRecord => row !== null);
 }
 
 // 新增或覆盖模板（按 workspace_id + id 复合主键 upsert）。
@@ -271,4 +334,116 @@ function parseStringArray(json: string): string[] {
   } catch {
     return [];
   }
+}
+
+// markStoredAgentTemplateReviewSync 的输入形状（TS-002 D-3 新增）。
+// 抽出为命名 interface 让 validateMarkReviewInput / markStoredAgentTemplateReviewSync
+// 共用同一组校验语义，方便 CLI 与 services 层未来复用。
+export interface MarkAgentTemplateReviewInput {
+  status: LegalPluginReviewStatus;
+  reviewer: string;
+  notes?: string;
+}
+
+// validateMarkReviewInput 的返回值：spec D-2 要求 pending 状态清空 reviewed_by /
+// reviewed_at / notes，因此 helper 用 pendingClear 标志位指示 db 函数是否执行清空。
+// normalizedNotes 已 trim，便于 db 函数直接落库。
+export interface ValidatedMarkReviewInput {
+  status: LegalPluginReviewStatus;
+  reviewer: string;
+  pendingClear: boolean;
+  normalizedNotes: string;
+}
+
+// 校验 markStoredAgentTemplateReviewSync 入参：
+//  - reviewer 必填且非空（spec D-5 review 子命令 reviewer 必填）
+//  - status 必须为 LegalPluginReviewStatus 字面量（pending / approved / flagged）
+//  - status='flagged' 时 notes 必填且 trim 后非空（spec D-2 flagged 必须配合 notes）
+//  - 错误前缀严格走 spec N-7：`legal-plugin.review.*`
+// 抽成独立 helper 让 db / CLI / services 共享同一套校验语义；
+// 同时也是 RED 测试的稳定入口（不依赖 PG 可单测）。
+export function validateMarkReviewInput(
+  input: MarkAgentTemplateReviewInput,
+): ValidatedMarkReviewInput {
+  const reviewer = typeof input.reviewer === "string" ? input.reviewer.trim() : "";
+  if (reviewer === "") {
+    throw new Error("legal-plugin.review.reviewer_required");
+  }
+
+  if (!isLegalPluginReviewStatus(input.status)) {
+    throw new Error("legal-plugin.review.invalid_status");
+  }
+
+  const status: LegalPluginReviewStatus = input.status;
+  const rawNotes = typeof input.notes === "string" ? input.notes : "";
+  const normalizedNotes = rawNotes.trim();
+
+  if (status === "flagged" && normalizedNotes === "") {
+    throw new Error("legal-plugin.review.notes_required");
+  }
+
+  return {
+    status,
+    reviewer,
+    pendingClear: status === "pending",
+    normalizedNotes,
+  };
+}
+
+// 标记 agent_template 的法律域校审状态（TS-002 D-3 新增）。
+// 语义：
+//  - status='pending'：清空 reviewed_by / reviewed_at / notes，review_status 回退到 pending
+//    （spec D-2 pending 必清空语义：让用户能撤销一次错误的 approved / flagged 标记）
+//  - status='approved' / 'flagged'：写入 reviewed_by + reviewed_at + notes
+//  - reviewer 与 flagged 的 notes 由 validateMarkReviewInput 统一校验
+//  - 行不存在（id 不在工作区下）抛 `legal-plugin.review.not_found`
+// 事务由 withTransaction 包；返回最新的 StoredAgentTemplateRecord 供调用方展示。
+export function markStoredAgentTemplateReviewSync(
+  id: string,
+  input: MarkAgentTemplateReviewInput,
+  workspaceId = DEFAULT_WORKSPACE_ID,
+): StoredAgentTemplateRecord {
+  const validated = validateMarkReviewInput(input);
+  const db = getDatabase();
+
+  withTransaction(db, () => {
+    if (validated.pendingClear) {
+      // pending 语义：清空 reviewed_by / reviewed_at / notes，review_status 回退到 pending
+      db.prepare(
+        `UPDATE agent_template
+            SET review_status = 'pending',
+                reviewed_by = '',
+                reviewed_at = NULL,
+                notes = '',
+                updated_at = ?
+          WHERE workspace_id = ? AND id = ?`,
+      ).run(new Date().toISOString(), workspaceId, id);
+    } else {
+      // approved / flagged：写入完整三元组
+      db.prepare(
+        `UPDATE agent_template
+            SET review_status = ?,
+                reviewed_by = ?,
+                reviewed_at = ?,
+                notes = ?,
+                updated_at = ?
+          WHERE workspace_id = ? AND id = ?`,
+      ).run(
+        validated.status,
+        validated.reviewer,
+        new Date().toISOString(),
+        validated.normalizedNotes,
+        new Date().toISOString(),
+        workspaceId,
+        id,
+      );
+    }
+  });
+
+  // 重新读回最新行；不存在抛 not_found（spec N-7 错误前缀）
+  const stored = readStoredAgentTemplateSync(id, workspaceId);
+  if (!stored) {
+    throw new Error("legal-plugin.review.not_found");
+  }
+  return stored;
 }

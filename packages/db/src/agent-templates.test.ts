@@ -1,26 +1,34 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // J3 ⚠️ Apache 2.0 attribution 风险标注
 // 用户已知风险：J3 ⚠️ Apache 2.0 attribution 缺失；强烈建议律所法务团队独立合规审查。
-// 本测试文件为法律域 plugin 集成的 db 层 mapper 单元测试（TS-001 PREFACTOR）。
+// 本测试文件为法律域 plugin 集成的 db 层单元测试（TS-001 PREFACTOR + TS-002）。
 // 涉及的 source 字符串（"claude-for-legal:commercial-legal" 等）是 spec D-1 契约值，
 // 见 docs/legal-plugin-integration-spec.md §「D-1 数据模型」。
 // ─────────────────────────────────────────────────────────────────────────────
 
-// 测试 mapStoredAgentTemplateRecord 在 PREFACTOR TS-001 阶段对新增 4 个 review 字段的解析行为：
-// - 旧数据（行中没有 reviewStatus / reviewedBy / reviewedAt / notes 4 个字段）→ 解析为 undefined
-// - 新数据（行中包含上述 4 字段且类型正确）→ 原样解析（reviewedAt 字符串 / 其余字符串）
+// 测试范围：
+// - TS-001（已落地，4 case）：mapStoredAgentTemplateRecord 解析 review 4 字段的边界行为
+// - TS-002（本次新增）：
+//   1. schema 迁移断言：getPostgresSchemaStatements() 输出含 agent_template 4 列 ADD COLUMN IF NOT EXISTS
+//      且 schema_version 已 bump 到 26
+//   2. validateMarkReviewInput helper：markStoredAgentTemplateReviewSync 输入校验
+//      （pending 必清空语义、flagged 必填 notes、status 必为合法值）
 //
-// 注意点：
-// 1. 本测试是纯单元测试，不走 getDatabase() / SharedArrayBuffer worker 同步链路 ——
-//    因为 mapStoredAgentTemplateRecord 是行映射函数，外部契约是「行对象 → StoredAgentTemplateRecord」。
-//    全链路 DB 测试需要 Postgres，CI 时跑；本地 TDD 红→绿阶段只验契约。
-// 2. schema 扩展与 SELECT 投影留给后续 TS-002，本测试不触碰写入路径。
-// 3. 测试不依赖 Docker / Postgres；CI 上跑全链路（listStoredAgentTemplatesSync 路径）由后续 PR 覆盖。
+// 全链路 DB 测试（listStoredAgentTemplatesBySourceSync / markStoredAgentTemplateReviewSync 真接 PG）——
+// 本地 TDD 阶段无 Docker Postgres，留给后续 ticket 跑 `docker compose up postgres` 后由 CI 覆盖。
+// commit message 中显式标注此 caveat。
 
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { mapStoredAgentTemplateRecord } from "./agent-templates.ts";
+import {
+  mapStoredAgentTemplateRecord,
+  validateMarkReviewInput,
+} from "./agent-templates.ts";
+import {
+  POSTGRES_SCHEMA_VERSION,
+  getPostgresSchemaStatements,
+} from "./postgres-schema.ts";
 
 // 构造一个完整的「旧数据」行（不带 review 4 字段），期望 mapper 返回 record 且 4 字段为 undefined。
 test("mapStoredAgentTemplateRecord 旧数据行 review 4 字段为 undefined", () => {
@@ -163,4 +171,154 @@ test("mapStoredAgentTemplateRecord review 字段类型错时安全降级为 unde
   assert.equal(record?.reviewedBy, undefined);
   assert.equal(record?.reviewedAt, undefined);
   assert.equal(record?.notes, undefined);
+});
+
+// ─── TS-002 新增 ─────────────────────────────────────────────────────────────
+
+// schema 迁移断言：schema_version 必须 bump 到 26（25 是 TS-001 阶段基线，
+// TS-002 在此基础上加 4 列 + 一个 review_status 索引）。
+test("postgres-schema schema_version 已 bump 到 26（TS-002 加列）", () => {
+  assert.equal(POSTGRES_SCHEMA_VERSION, "26");
+});
+
+// schema 迁移断言：getPostgresSchemaStatements 输出含 agent_template 4 列
+// ADD COLUMN IF NOT EXISTS，且使用项目风格的 TEXT/TIMESTAMPTZ/DEFAULT。
+test("postgres-schema 含 agent_template 4 列 ADD COLUMN IF NOT EXISTS", () => {
+  const statements = getPostgresSchemaStatements();
+  const joined = statements.join("\n");
+
+  // 4 列必须存在
+  assert.match(
+    joined,
+    /ALTER TABLE agent_template[\s\S]*ADD COLUMN IF NOT EXISTS review_status/i,
+    "缺少 review_status ADD COLUMN",
+  );
+  assert.match(
+    joined,
+    /ALTER TABLE agent_template[\s\S]*ADD COLUMN IF NOT EXISTS reviewed_by/i,
+    "缺少 reviewed_by ADD COLUMN",
+  );
+  assert.match(
+    joined,
+    /ALTER TABLE agent_template[\s\S]*ADD COLUMN IF NOT EXISTS reviewed_at/i,
+    "缺少 reviewed_at ADD COLUMN",
+  );
+  assert.match(
+    joined,
+    /ALTER TABLE agent_template[\s\S]*ADD COLUMN IF NOT EXISTS notes/i,
+    "缺少 notes ADD COLUMN",
+  );
+
+  // review_status 默认值必须为 'pending'（spec D-4 契约），且 NOT NULL
+  assert.match(
+    joined,
+    /ADD COLUMN IF NOT EXISTS review_status TEXT NOT NULL DEFAULT 'pending'/i,
+    "review_status 应为 TEXT NOT NULL DEFAULT 'pending'",
+  );
+
+  // reviewed_at 必须为 TIMESTAMPTZ（可空）
+  assert.match(
+    joined,
+    /ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ/i,
+    "reviewed_at 应为 TIMESTAMPTZ",
+  );
+
+  // notes 默认值必须为 ''（空串）
+  assert.match(
+    joined,
+    /ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT ''/i,
+    "notes 应为 TEXT NOT NULL DEFAULT ''",
+  );
+});
+
+// schema 迁移幂等：多次调用 getPostgresSchemaStatements() 必须返回相同内容，
+// 保证 `applySchema` 重复执行不报错（与现有「CREATE TABLE IF NOT EXISTS」约定一致）。
+test("postgres-schema 多次调用结果幂等", () => {
+  const first = getPostgresSchemaStatements();
+  const second = getPostgresSchemaStatements();
+  assert.deepEqual(first, second);
+});
+
+// validateMarkReviewInput helper：status='approved' + reviewer + notes 可空 → 返回 pendingClear=false
+test("validateMarkReviewInput approved 状态允许 notes 为空", () => {
+  const result = validateMarkReviewInput({
+    status: "approved",
+    reviewer: "王律师",
+    notes: undefined,
+  });
+  assert.equal(result.pendingClear, false);
+});
+
+// validateMarkReviewInput helper：status='approved' + 显式 notes → 返回 pendingClear=false
+test("validateMarkReviewInput approved 状态允许 notes 写入", () => {
+  const result = validateMarkReviewInput({
+    status: "approved",
+    reviewer: "王律师",
+    notes: "复核通过",
+  });
+  assert.equal(result.pendingClear, false);
+});
+
+// validateMarkReviewInput helper：status='flagged' + notes 缺失 → 抛 'legal-plugin.review.notes_required'
+test("validateMarkReviewInput flagged 状态 notes 缺失抛错", () => {
+  assert.throws(
+    () =>
+      validateMarkReviewInput({
+        status: "flagged",
+        reviewer: "王律师",
+        notes: undefined,
+      }),
+    /legal-plugin\.review\.notes_required/,
+  );
+});
+
+// validateMarkReviewInput helper：status='flagged' + notes='' (空串) → 抛错（视为缺失）
+test("validateMarkReviewInput flagged 状态 notes 为空串抛错", () => {
+  assert.throws(
+    () =>
+      validateMarkReviewInput({
+        status: "flagged",
+        reviewer: "王律师",
+        notes: "   ",
+      }),
+    /legal-plugin\.review\.notes_required/,
+  );
+});
+
+// validateMarkReviewInput helper：status='pending' → 返回 pendingClear=true
+// （spec D-2: pending 状态清空 reviewed_by / reviewed_at，db 函数按此语义执行 UPDATE）
+test("validateMarkReviewInput pending 状态返回 pendingClear=true", () => {
+  const result = validateMarkReviewInput({
+    status: "pending",
+    reviewer: "任意",
+    notes: undefined,
+  });
+  assert.equal(result.pendingClear, true);
+});
+
+// validateMarkReviewInput helper：reviewer 为空 → 抛错（spec D-5 review 子命令 reviewer 必填）
+test("validateMarkReviewInput reviewer 为空抛错", () => {
+  assert.throws(
+    () =>
+      validateMarkReviewInput({
+        status: "approved",
+        reviewer: "",
+        notes: undefined,
+      }),
+    /legal-plugin\.review\.reviewer_required/,
+  );
+});
+
+// validateMarkReviewInput helper：非法 status → 抛错
+test("validateMarkReviewInput 非法 status 抛错", () => {
+  assert.throws(
+    () =>
+      // 故意用 any 绕过类型守卫，模拟外部污染入参
+      validateMarkReviewInput({
+        status: "unknown" as never,
+        reviewer: "王律师",
+        notes: undefined,
+      }),
+    /legal-plugin\.review\.invalid_status/,
+  );
 });

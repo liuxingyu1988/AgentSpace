@@ -8,11 +8,18 @@ import {
   type SystemAgentTemplatePreset,
 } from "@agent-space/domain";
 import {
+  isLegalPluginReviewStatus,
   listStoredAgentTemplatesSync,
   readStoredAgentTemplateSync,
   type StoredAgentTemplateRecord,
 } from "@agent-space/db";
 import { listWorkspaceSkillsSync } from "../skills/skills.ts";
+
+// J3 ⚠️ Apache 2.0 attribution 风险标注
+// 用户已知风险:J3 ⚠️ Apache 2.0 attribution 缺失;强烈建议律所法务团队独立合规审查。
+// re-export 法律域 review 状态类型守卫,让 services 层调用方不直接穿透到 db 包。
+// 对应 issue #3 AC 第 4 项:运行时类型守卫 isLegalPluginReviewStatus 在 services 层新增。
+export { isLegalPluginReviewStatus };
 
 export interface ResolvedAgentTemplateForWorkspace {
   template: SystemAgentTemplatePreset;

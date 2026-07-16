@@ -470,12 +470,18 @@ export {
 } from "./skills.ts";
 
 // Agent templates
+export { isLegalPluginReviewStatus } from "./types.ts";
 export {
+  listStoredAgentTemplatesBySourceSync,
   listStoredAgentTemplatesSync,
+  markStoredAgentTemplateReviewSync,
   readStoredAgentTemplateSync,
   upsertStoredAgentTemplateSync,
+  validateMarkReviewInput,
   deleteStoredAgentTemplateSync,
+  type MarkAgentTemplateReviewInput,
   type UpsertStoredAgentTemplateInput,
+  type ValidatedMarkReviewInput,
 } from "./agent-templates.ts";
 
 // Knowledge assignments
